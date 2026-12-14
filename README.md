@@ -1,22 +1,6 @@
-# 🚨 Luxafor Automatic Call Indicator - VERSION 8.0
+# 🚨 Luxafor Automatic Call Indicator - VERSION 8.5
 
 Turn your Luxafor **RED** during calls, **YELLOW** when active, **GREEN** when stepped away, **BLUE** when idle, **OFF** when away!
-
-## ⭐ What's New in Version 8.0
-
-**NEW: Yellow "Active" Status! 🟡**
-- 🟡 **Active at computer** - Yellow LED when you're using the computer but not on a call
-- 🟢 **Stepped away** - Green LED after 5 minutes of inactivity (previously meant "available")
-- Colleagues can now distinguish "busy working" from "stepped away"
-
-**Example Output:**
-```
-[10:00:00] 🟡 Active
-[10:30:00] 🟢 Stepped away
-[10:31:00] 🟡 Active
-[10:35:00] 🔴 On call on Zoom (Desktop App)
-[10:50:00] 🟡 Active [Zoom (Desktop App)] (call ended - duration: 15m 0s)
-```
 
 ## 📊 Status Colors
 
@@ -60,12 +44,16 @@ Turn your Luxafor **RED** during calls, **YELLOW** when active, **GREEN** when s
 - ✅ Discord
 - ✅ Skype
 - ✅ FaceTime
+- ✅ Kumospace (while the app is capturing the microphone; macOS 14+)
 
 **Browsers (Chrome, Safari, Edge):**
-- ✅ Google Meet (shows tab title)
-- ✅ Microsoft Teams web (shows tab title)
-- ✅ Zoom web (shows tab title)
-- ✅ Slack Huddle web (shows tab title)
+- ✅ Google Meet
+- ✅ Microsoft Teams web
+- ✅ Zoom web
+- ✅ Slack Huddle web
+
+**Firefox:** any page using the microphone counts as a call (Firefox has no
+AppleScript tab URLs; same idle/lock override as Kumospace)
 
 ## ⚡ Quick Start
 
@@ -74,29 +62,31 @@ Turn your Luxafor **RED** during calls, **YELLOW** when active, **GREEN** when s
 pip3 install hidapi
 ```
 
-### 2️⃣ Test All Platforms (RECOMMENDED!)
-```bash
-python3 test_all_platforms.py
-```
-This will test ALL platforms (browsers, Zoom, Teams, Slack, Telegram, WhatsApp) and tell you exactly what's working.
-
-### 3️⃣ Start the Monitor
+### 2️⃣ Start the Monitor
 ```bash
 python3 luxafor_call_monitor.py
 ```
 
-**Optional: Set brightness (0-100, default 75%)**
+**Brightness prompt** — on interactive starts the monitor asks for LED brightness (0-100) with a 15-second window. Press Enter to accept the default; your choice is saved to `~/.luxafor_brightness` and offered as the default next time. No input within 15 seconds → the default is used and nothing is saved. Non-interactive starts (Launch Agent, pipes) never prompt and add no delay.
+
+**Optional: Set brightness (0-100)** — one-shot override for that run; in a terminal it also preselects the prompt default:
 ```bash
 python3 luxafor_call_monitor.py --brightness 50
 ```
 
-**RECOMMENDED**: Use `luxafor_call_monitor.py` - optimized for battery and performance!
+**Optional: Debug mode** — see exactly what's being detected:
+```bash
+python3 luxafor_call_monitor.py --debug
+```
 
-When asked:
-- Set LED brightness (press Enter for default 75%)
-- Enable debug mode (type `y`) to see detection details
+**Automatic takeover** — starting the monitor stops any already-running instance (including the Launch Agent) and takes over the Luxafor. The agent returns automatically at the next login.
 
-### 4️⃣ Join a Call
+**Stop any running instance:**
+```bash
+python3 luxafor_call_monitor.py --stop
+```
+
+### 3️⃣ Join a Call
 That's it! Your Luxafor will automatically turn 🔴 **RED** when you join a call and 🟡 **YELLOW** when active.
 
 **Example Output:**
@@ -109,50 +99,89 @@ The monitor will show which platform you're using (Telegram, Zoom, Microsoft Tea
 
 ## 🛑 Stopping
 
-Press `Ctrl+C` in the Terminal window
+- **One command** (stops any running instance, manual or Launch Agent):
+  ```bash
+  python3 luxafor_call_monitor.py --stop
+  ```
+  Stopping the Launch Agent this way lasts until the next login — restore it sooner with:
+  ```bash
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.luxafor.callmonitor.plist
+  ```
+- **Ctrl+C** in the Terminal window (foreground/manual run); closing the
+  Terminal window also stops it cleanly (light off, "Stopped" logged)
+- Raw alternative for the agent: `launchctl bootout gui/$(id -u)/com.luxafor.callmonitor`
 
 ## 🔧 Requirements
 
 - macOS
 - Python 3.7+
 - Luxafor USB device (plugged in)
-- Chrome or Safari for web calls
+- Chrome (stable, Beta, Dev, or Canary) or Safari for web calls
 
 ## 📖 How It Works
 
-**Version 8.0** uses multiple detection methods with optimized performance:
+The monitor uses multiple detection methods with optimized performance:
 
 ### Desktop Apps - Window Title Detection
 **Zoom:**
 - Checks for "Zoom Meeting" in window titles
 - Excludes "Zoom Workplace" to avoid false positives
 - Checks participant count format: "Zoom (3)"
+- Also matches share, floating video and annotation windows
 
 **Slack, WhatsApp, Signal:**
 - Checks if the app is running
 - Reads window titles to detect active meetings/calls
-- Signal also checks for 2+ windows (call overlay detection)
+- WhatsApp and Signal also treat 2+ windows as a call (call overlay detection;
+  any second window, e.g. a media viewer, also triggers it)
 
-### Desktop Apps - Window Count Detection
 **Telegram:**
-- Checks window titles for "Call", "call", or "Calling" keywords
-- Also checks if Telegram has 2+ windows (call overlay + main window)
-- Avoids false positives from other apps using microphone
+- Checks window titles for "call" (any case, so "Calling" matches too)
+
+### Desktop Apps - Microphone Detection
+**Kumospace:**
+- Window title never changes during a call, so the monitor asks CoreAudio
+  which processes are capturing microphone input (macOS 14+)
+- A call counts as active while a `*kumospace*` process has the mic running
+- Kumospace keeps the mic open while you sit in the space, so a locked screen
+  or 30+ min without keyboard/mouse input overrides it (lock the screen when
+  you step away). A long listen-only Kumospace call therefore goes blue at
+  30 min — move the mouse now and then
+- The CoreAudio scan only runs while `Kumospace.app` is running
+- Firefox uses the same mic check (shows as "Firefox (Desktop App)") but has no
+  idle/lock override, since its mic means a real meeting
+- Add more apps via `MIC_APPS` in `luxafor_call_monitor.py`
 
 ### Desktop Apps - Window Size Heuristic
 **Microsoft Teams:**
-- Detects custom meeting titles: "Meeting Name | Microsoft Teams"
-- Uses window size to differentiate calls (>800x600) from sidebars
-- Filters out Activity, Chat, Calendar windows
+- Reads windows of the `MSTeams` process (the Teams executable name)
+- Legacy (classic Teams, retired): detects "Meeting Name | Microsoft Teams" and " | Call" titles
+- New Teams 2.x: the in-meeting window is a large, separate window titled with
+  the meeting subject (no suffix). Any window >800x600 that isn't a known
+  main-UI window (Microsoft Teams, Activity, Chat, Calendar, Teams, Calls,
+  Settings) counts as a call
+- Known trade-off: a popped-out chat window (titled with the chat name and
+  larger than 800x600) also triggers call mode — close pop-out chats or
+  resize them below 800x600
 
 ### Browser Tabs (All platforms)
 - Checks Chrome, Safari, and Edge tabs
-- Looks for meeting URLs (meet.google.com, teams.microsoft.com, etc.)
+- Looks for meeting URLs (meet.google.com, Zoom web client `zoom.us/wc/`,
+  slack.com/huddle; Teams meetings match `meetup-join` or `teams.live.com/meet`)
+  so all-day background Teams tabs and the Zoom `/j/` launcher page left open
+  after the Zoom app takes over don't keep the light red
+- A meeting tab counts only while that browser is using the microphone, so a
+  tab left open after the meeting ends turns the light off (if the mic check
+  fails, the tab alone counts)
+- Checked before Kumospace, so a real browser meeting shows even while
+  Kumospace is overridden by idle time
 - **Shows specific service**: "Chrome (Google Meet)", "Safari (Teams)", etc.
-- Displays tab title in debug mode for easy identification
+- Reads all tab URLs of a browser in one request, so many open tabs stay fast
+- Only asks browsers that are running, so a browser you just quit is never relaunched
 
 ### Detection Frequency
-- **Calls**: Checked every **3 seconds** (high priority)
+- **Calls**: Checked every **3 seconds** (high priority); a call ends only after
+  2 checks in a row find no call, so one slow check doesn't flash the light
 - **Idle status**: Checked every **30 seconds** (optimized)
 - **Debug mode** available to see exactly what's being detected
 
@@ -160,19 +189,24 @@ Press `Ctrl+C` in the Terminal window
 
 ### Adjust LED Brightness
 
-**Method 1: Command-line argument (recommended)**
+Interactive starts show a brightness prompt:
+
+```
+Select LED brightness 0-100 (default 75, 15s):
+```
+
+- Type `0`-`100` and press Enter (values outside the range are clamped to 0/100)
+- Press Enter alone to accept the default — the shown default is saved
+- The choice is saved to `~/.luxafor_brightness` and becomes the default on the next start
+- No input within 15 seconds → the default is used and nothing is saved
+
+`--brightness` is a one-shot override: it skips the saved default for that run, and in a terminal it also preselects the prompt default:
+
 ```bash
 python3 luxafor_call_monitor.py --brightness 50
 ```
 
-**Method 2: Interactive prompt**
-When starting the monitor, enter your preferred brightness (0-100)
-
-**Method 3: Set as default in code**
-Edit the `LuxaforController` initialization (around line 545):
-```python
-luxafor = LuxaforController(brightness=50)  # Change 50 to your preference
-```
+To change the persistent default, either start the monitor in a terminal and pick a new value at the prompt, or edit `~/.luxafor_brightness` directly (a single number 0-100).
 
 **Brightness Examples:**
 - `0` = Off
@@ -183,7 +217,7 @@ luxafor = LuxaforController(brightness=50)  # Change 50 to your preference
 
 ### Change Idle Timers
 
-Edit `luxafor_call_monitor.py` around line 380:
+Edit the timing constants near the top of `luxafor_call_monitor.py`:
 
 ```python
 # Time thresholds (in seconds)
@@ -199,22 +233,19 @@ OFF_THRESHOLD = 30 * 60   # 30 minutes
 
 ### Change Status Colors
 
-Edit the color values (0-255 for Red, Green, Blue):
+Edit the `STATE_COLORS` dict near the top of `luxafor_call_monitor.py` (values are 0-255 Red, Green, Blue):
 
 ```python
-# Change available color (line ~48)
-luxafor.set_green()  # Change to: luxafor.set_color(0, 0, 255)  # Blue
-
-# Change busy color (line ~44)
-luxafor.set_red()  # Change to: luxafor.set_color(255, 165, 0)  # Orange
-
-# Change idle color (line ~52)
-luxafor.set_blue()  # Change to: luxafor.set_color(255, 255, 0)  # Yellow
+STATE_COLORS = {
+    "CALL": (255, 0, 0),     # busy color, e.g. (255, 165, 0) for orange
+    "AWAY": (0, 255, 0),      # stepped-away color
+    "IDLE": (0, 0, 255),      # idle color, e.g. (255, 255, 0) for yellow
+}
 ```
 
 ### Adjust Performance Settings
 
-Edit around line 350 in `luxafor_call_monitor.py`:
+Edit the timing constants near the top of `luxafor_call_monitor.py`:
 
 ```python
 # Current (balanced)
@@ -237,9 +268,12 @@ IDLE_CHECK_INTERVAL = 20  # Check idle every 20 seconds
 2. Run: `python3 /path/to/luxafor_call_monitor.py`
 3. Minimize Terminal window
 
-### Method 2: Create Launch Agent (Advanced)
+### Method 2: Launch Agent (Recommended)
+
+The monitor runs under launchd, logs to `~/Library/Logs/luxafor-call-monitor.log` (stdout) and `.err.log` (stderr), and skips the history replay (last 7 days of `~/.luxafor_status_history.log` with per-day summaries; time the Mac was asleep is logged as "Mac asleep" and not counted) when stdin is not a terminal. stdout is line-buffered in non-interactive mode, so the log always reflects the current run.
+
 1. Create file: `~/Library/LaunchAgents/com.luxafor.callmonitor.plist`
-2. Add this content (update paths):
+2. Add this content (adjust the Python and script paths for your machine):
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -249,17 +283,41 @@ IDLE_CHECK_INTERVAL = 20  # Check idle every 20 seconds
     <string>com.luxafor.callmonitor</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/bin/python3</string>
-        <string>/path/to/luxafor_call_monitor.py</string>
+        <string>/opt/homebrew/bin/python3</string>
+        <string>/Users/zabrus/Documents/luxafor-call-monitor/luxafor_call_monitor.py</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/zabrus/Library/Logs/luxafor-call-monitor.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/zabrus/Library/Logs/luxafor-call-monitor.err.log</string>
 </dict>
 </plist>
 ```
-3. Run: `launchctl load ~/Library/LaunchAgents/com.luxafor.callmonitor.plist`
+3. Load it (starts immediately and at every login):
+   ```bash
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.luxafor.callmonitor.plist
+   ```
+4. Stop/unload:
+   ```bash
+   launchctl bootout gui/$(id -u)/com.luxafor.callmonitor
+   ```
+5. Start it again without re-logging in (e.g. after plugging the Luxafor in):
+   ```bash
+   launchctl kickstart gui/$(id -u)/com.luxafor.callmonitor
+   ```
+
+**Notes:**
+- The plist must invoke Homebrew Python (`/opt/homebrew/bin/python3`) explicitly: launchd's PATH resolves `python3` to the system Python, which does not have the `hid` module.
+- `KeepAlive` makes launchd restart the monitor whenever it exits. If the Luxafor is missing at login, the agent keeps running (one `WARN: Luxafor not connected` line in the log) and connects within ~30s of the device appearing — no restart loop, no manual `kickstart` needed.
+- **Exit codes**: `0` stopped normally (Ctrl+C or SIGTERM) · `3` `no_device_found` (manual Terminal run only: Luxafor missing at start, **or** another instance already holds the device) · `1` unexpected error. Check with `launchctl list | grep luxafor` (middle column) or the log files.
+- **Mid-run device loss**: unplug → the monitor retries reconnection every ~30s (one `WARN: Luxafor not connected` line in the log); re-plug → the current colour comes back within ~30s, no restart needed.
+- Non-interactive defaults: brightness = last saved value (`~/.luxafor_brightness`) or 75 — the prompt needs a TTY and never runs here (add `<string>--brightness</string><string>N</string>` to `ProgramArguments` to override for agent runs); debug off (add `<string>--debug</string>` to enable).
+- **Automation permissions**: the first launchd-triggered run may prompt for osascript Automation permission (System Events, browsers). If call detection silently fails, grant it in System Settings → Privacy & Security → Automation, then `kickstart` again.
+- Running the script manually while the agent is active now **takes over**: the new instance boots the agent out (so KeepAlive doesn't respawn it) and connects to the Luxafor. The agent returns automatically at the next login; restore it immediately with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.luxafor.callmonitor.plist`.
 
 ## ❓ Troubleshooting
 
@@ -282,9 +340,9 @@ The monitor will continue checking all platforms every 3 seconds. When you open 
 
 If the script shows "No calls detected" when you're in a Google Meet:
 
-1. **Run the test script first**:
+1. **Enable debug mode**:
    ```bash
-   python3 test_browser_detection.py
+   python3 luxafor_call_monitor.py --debug
    ```
 
 2. **Grant Terminal permissions**:
@@ -299,36 +357,41 @@ If the script shows "No calls detected" when you're in a Google Meet:
 
 4. **Try the AppleScript directly** (for Chrome):
    ```bash
-   osascript -e 'tell application "Google Chrome" to get URL of every tab of every window'
+   osascript -e 'if application "Google Chrome" is running then tell application "Google Chrome" to get URL of every tab of every window'
    ```
    If this shows "Not authorized", you definitely need to grant permissions.
 
 ### Slack Huddle Not Ending
 
-**Fixed in v6.1+!** The problem was that Slack keeps the huddle UI open even after you leave.
-
-How v6.1+ detects active huddles:
-1. ✅ Looks for small floating huddle control window (< 450px wide)
-2. ✅ Checks window title to exclude "Start a huddle" buttons
-3. ✅ Detects active huddle controls vs inactive UI
+While you are connected to a huddle, Slack adds 🏠 to its main window title;
+the monitor looks only for that marker (channel names like `huddle-notes` never count).
 
 If still doesn't work:
-1. Enable debug mode: `python3 luxafor_call_monitor.py` → type `y`
+1. Enable debug mode: `python3 luxafor_call_monitor.py --debug`
 2. Leave the huddle and watch the output
-3. You should see: `[DEBUG] Slack huddle status: INACTIVE`
+3. You should see: `[DEBUG] Slack (Desktop App): active` appear and disappear
 
-### MS Teams Desktop App Not Detected
+### MS Teams Not Detected (Desktop App or Web)
 
-Version 7.0 has **improved Teams detection**. If it still doesn't work:
+The monitor supports **new Teams 2.x**. If detection fails:
 
-1. **Run the test**: `python3 test_all_platforms.py`
-2. **Join a Teams call** and look at the window titles shown
-3. **Enable debug mode** in the monitor to see what's being checked
+1. **Enable debug mode**: `python3 luxafor_call_monitor.py --debug`
+2. **Join a Teams call** and watch the output — AppleScript errors (e.g.
+   missing permissions) are only visible in debug mode
+3. **Check Automation permissions**: the monitor needs permission to send
+   Apple events to **System Events** (desktop apps) and to **each browser**
+   (web meetings). If the light never turns red for web meetings, run the
+   monitor once from your terminal and approve the prompt — macOS grants
+   Automation per app, so a monitor started elsewhere fails silently
 
-Teams detection looks for:
-- Window titles ending with " | Microsoft Teams"
-- Window size > 800x600 pixels (meeting windows are large)
-- Excludes Activity, Chat, Calendar windows
+Desktop detection (new Teams 2.x):
+- In-meeting windows are large, separate windows titled with the meeting subject
+- Any window >800x600 that isn't a known main-UI window counts as a call
+- Pop-out chat windows also match — shrink or close them if the light stays red
+
+Web detection matches meeting URLs only (`meetup-join`, `teams.live.com/meet`),
+so background Teams tabs (Teams now lives at `teams.cloud.microsoft`) don't keep
+the light red.
 
 ### Zoom Screen Sharing Not Detected
 
@@ -345,19 +408,18 @@ How v7.0+ detects Zoom:
 **Improved in v7.0+!**
 
 Telegram detection works by:
-1. Checks window titles for "Call", "call", or "Calling"
+1. Checks window titles for "call" (any case)
 2. Avoids false positives from media viewer windows
-3. Only detects actual voice/video calls
 
 For WhatsApp:
-1. Looks for "Call", "Calling", "Ringing" in window titles
-2. More reliable detection of active calls
+1. Looks for "call" (any case) in window titles
+2. Also treats 2+ open windows as a call (a media viewer triggers it too)
 
 ### Zoom Desktop App Not Detected
 
 The script detects Zoom meetings by checking window titles. If it's not working:
 
-1. **Enable debug mode** - Run: `python3 luxafor_call_monitor.py` and type `y`
+1. **Enable debug mode** - Run: `python3 luxafor_call_monitor.py --debug`
 2. **Join a Zoom meeting** and watch the debug output
 3. **Check permissions**:
    - Go to **System Preferences → Security & Privacy → Privacy → Accessibility**
@@ -375,6 +437,7 @@ The script detects Zoom meetings by checking window titles. If it's not working:
 - Make sure your Luxafor is plugged in via USB
 - Try unplugging and plugging it back in
 - Check System Information → USB to see if device is detected
+- **Another instance may hold the device** — only possible as a rare simultaneous-start race (takeover normally stops the previous instance before connecting); rerun to take over. The error names the other instance's PID; that's not a hardware problem
 
 ### "hidapi not found"
 
@@ -431,78 +494,15 @@ Even with optimizations, these remain instant:
 - ✅ **Status changes**: Immediate (RED when call starts)
 - ✅ **Activity detection**: Returns to YELLOW in 30 seconds max
 
-## 📋 Version History
-
-### Version 8.0 (Current) - February 2026
-**NEW: Yellow "Active" Status**
-- 🟡 Yellow LED when actively using computer (idle < 5 min)
-- 🟢 Green now means "stepped away" (idle 5-30 min)
-- Colleagues can distinguish "busy working" from "stepped away"
-
-### Version 7.0 - February 2026
-**OPTIMIZED FOR EFFICIENCY**
-- ⚡ 40% fewer system calls
-- 🔋 50% reduced CPU usage
-- 📊 Smart interval checking (calls: 3s, idle: 30s)
-- ✅ All features preserved
-
-### Version 6.3 - February 2026
-**Fixed: Zoom screen sharing detection**
-- ✅ Zoom meetings detected during screen sharing
-- ✅ Multiple fallback detection methods
-
-### Version 6.2 - February 2026
-**Fixed: Slack timeout errors**
-- ✅ Fixed AppleScript timeout errors
-- ✅ Improved error handling
-
-### Version 6.1 - February 2026
-**Fixed: Slack Huddle end detection**
-- ✅ Properly detects when huddle ends
-- ✅ Returns to GREEN after leaving huddle
-
-### Version 6.0 - February 2026
-**Added: Idle detection**
-- 🔵 Blue after 30 minutes of inactivity
-- ⚫ Off after 60 minutes or screen lock
-- ⏱️ Uses macOS system APIs
-
-### Version 5.0 - February 2026
-**Most reliable call detection**
-- ✅ Multiple detection methods per platform
-- ✅ Special Telegram fix (window counting)
-- ✅ Foreground app detection
-
-### Version 4.0 - February 2026
-**Added: Telegram and WhatsApp**
-- ✅ Telegram desktop support
-- ✅ WhatsApp desktop support
-- ✅ Improved Teams detection
-
-### Version 3.0 - February 2026
-**Added: Microsoft Edge support**
-- ✅ Edge browser tab detection
-
-### Version 2.0 - February 2026
-**Added: Desktop app detection**
-- ✅ Zoom, Teams, Slack desktop apps
-
-### Version 1.0 - February 2026
-**Initial release**
-- ✅ Browser-based meeting detection
-- ✅ Google Meet support
-- ✅ Basic call indicator
-
 ## 📝 Files Included
 
-- `luxafor_call_monitor.py` - **VERSION 8.0** (Use this one!)
-- `test_all_platforms.py` - Comprehensive platform test
-- `test_browser_detection.py` - Browser detection test
+- `luxafor_call_monitor.py` - the monitor (use this one!)
+- `test_monitor.py` - hardware-free checks (`python3 test_monitor.py`)
 - `README.md` - Complete documentation (this file)
 
 ---
 
 **Note**: The script needs to run continuously in the background. Keep the Terminal window open or set it up to auto-start at login.
 
-**Version**: 8.0
-**Last Updated**: February 2026
+**Version**: 8.5
+**Last Updated**: November 2026
