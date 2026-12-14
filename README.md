@@ -143,6 +143,9 @@ The monitor uses multiple detection methods with optimized performance:
 - Window title never changes during a call, so the monitor asks CoreAudio
   which processes are capturing microphone input (macOS 14+)
 - A call counts as active while a `*kumospace*` process has the mic running
+  **and** a camera is on (CoreMediaIO). Kumospace keeps the mic open in focus
+  mode too, so focus mode or a camera-off chat doesn't turn the light red. If
+  the camera can't be read, the mic alone counts
 - Kumospace keeps the mic open while you sit in the space, so a locked screen
   or 30+ min without keyboard/mouse input overrides it (lock the screen when
   you step away). A long listen-only Kumospace call therefore goes blue at

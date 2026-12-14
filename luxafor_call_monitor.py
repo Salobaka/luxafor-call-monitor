@@ -93,9 +93,10 @@ MIC_APPS = {
     "kumospace": "Kumospace",
     "org.mozilla.firefox": "Firefox",  # no AppleScript tab URLs, so mic only
 }
-# Virtual-office apps keep the mic open while you sit in the space, so a
-# locked screen or IDLE_THRESHOLD of no input overrides these mic-only "calls"
-# (not Firefox: its mic means a real meeting).
+# Virtual-office apps keep the mic open while you sit in the space (focus mode
+# too), so these need a camera on as well, and a locked screen or
+# IDLE_THRESHOLD of no input overrides them (not Firefox: its mic means a real
+# meeting).
 MIC_PLATFORMS = {"Kumospace (Desktop App)"}
 
 VERSION = "8.5"
@@ -193,6 +194,26 @@ def _mic_input_bundle_ids():
             core_fn.CFRelease(cf_str[0])
             bundle_ids.add(buf.value.decode())
     return bundle_ids
+
+
+def _camera_in_use():
+    """True if any camera is streaming to some app; None when the query fails."""
+    try:
+        get_data = ctypes.CDLL(
+            ctypes.util.find_library("CoreMediaIO")).CMIOObjectGetPropertyData
+    except (OSError, TypeError, AttributeError):
+        return None
+
+    def get(obj, selector, count):
+        addr = _AudioAddress(_fourcc(selector), _fourcc("glob"), 0)
+        buf = (ctypes.c_uint32 * count)()
+        used = ctypes.c_uint32(0)
+        err = get_data(obj, ctypes.byref(addr), 0, None, ctypes.sizeof(buf),
+                       ctypes.byref(used), buf)
+        return None if err else list(buf)[:used.value // 4]
+
+    devices = get(1, "dev#", 64)  # 1 = system object; 'gone' = running somewhere
+    return None if devices is None else any(get(d, "gone", 1) == [1] for d in devices)
 
 
 def _uses_mic(bundle_ids, fragment):
@@ -577,9 +598,15 @@ class CallDetector:  # pylint: disable=too-few-public-methods
         mic_users = (_mic_input_bundle_ids() or set()) if running else set()
         _debug(f"Mic input: {', '.join(sorted(mic_users)) or 'none'}")
         for fragment, name in running:
-            if _uses_mic(mic_users, fragment):
-                _debug(f"{name} (Desktop App): active")
-                return True, f"{name} (Desktop App)"
+            platform = f"{name} (Desktop App)"
+            if not _uses_mic(mic_users, fragment):
+                continue
+            # Unknown camera (None) falls back to mic only
+            if platform in MIC_PLATFORMS and _camera_in_use() is False:
+                _debug(f"{platform}: mic open but camera off (focus mode)")
+                continue
+            _debug(f"{platform}: active")
+            return True, platform
 
         _debug("No calls detected")
         return False, None

@@ -9,7 +9,7 @@ disable=
 
 [FORMAT]
 max-line-length=100
-max-module-lines=1100
+max-module-lines=1150
 
 [DESIGN]
 max-attributes=12

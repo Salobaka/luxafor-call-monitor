@@ -213,6 +213,28 @@ def test_browser_url_match():
     assert not det._is_app_running("Safari"), "helper alone is not Safari running"
 
 
+def test_kumospace_needs_camera():
+    det = m.CallDetector()
+    det._ps_cache = ("/Applications/Kumospace.app/Contents/MacOS/Kumospace\n"
+                     "/Applications/Firefox.app/Contents/MacOS/firefox\n")
+    det._ps_cache_time = float("inf")
+    det._check_desktop_apps = lambda: None
+    det._check_browser_tabs = lambda: (False, None)
+    real_mic, real_cam = m._mic_input_bundle_ids, m._camera_in_use
+    try:
+        m._mic_input_bundle_ids = lambda: {"com.electron.kumospace.helper"}
+        for camera, expected in ((False, (False, None)),
+                                 (True, (True, "Kumospace (Desktop App)")),
+                                 (None, (True, "Kumospace (Desktop App)"))):
+            m._camera_in_use = lambda camera=camera: camera
+            assert det.is_on_call() == expected, (camera, "focus mode = mic, no camera")
+        m._mic_input_bundle_ids = lambda: {"org.mozilla.firefox"}
+        m._camera_in_use = lambda: False
+        assert det.is_on_call() == (True, "Firefox (Desktop App)"), "Firefox stays mic only"
+    finally:
+        m._mic_input_bundle_ids, m._camera_in_use = real_mic, real_cam
+
+
 def _check_browser_urls(det):
     det._run_script = lambda script, timeout=3: (
         "https://mail.google.com/, https://meet.google.com/abc-defg-hij")
